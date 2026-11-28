@@ -17,22 +17,74 @@ tank's water line and sends an alert when the water drops below the probe.
 | DFRobot SEN0205 (FS-IR02) | Photoelectric liquid level sensor, 5 V. Output HIGH (> 4.6 V) = liquid, LOW (< 0.1 V) = no liquid. ±0.5 mm. Sunlight can interfere. [Wiki](https://wiki.dfrobot.com/sen0205/) |
 | 10 kΩ and 20 kΩ resistors | Voltage divider for the 5 V signal |
 
-### Wiring
+### Connections
 
-The sensor output is 5 V, and the Nano ESP32 pins accept only 3.3 V.
-Do not connect the signal directly to a pin.
+The sensor has two parts: the probe and the Gravity adapter board. The
+probe connects to the adapter. The adapter connects to the Nano ESP32.
+
+The pin data comes from the DFRobot
+[schematic](https://dfimg.dfrobot.com/wiki/17466/SEN0205_fs-ir02_schematics_1.0.pdf).
+DFRobot does not give the wire colors in text. Compare the colors with the
+labels on your adapter before you apply power.
+
+#### Probe to adapter (4-pin XH2.54 connector, P1)
+
+| P1 pin | Function | Probe wire (unofficial source) |
+|---|---|---|
+| 1 | GND | Red |
+| 2 | GND | Yellow |
+| 3 | VCC (through 360 Ω, for the IR LED) | Blue |
+| 4 | OUT | White |
+
+The probe plugs into the adapter. You usually do not need to change this
+connection.
+
+#### Adapter to Nano ESP32 (3-pin PH2.0 Gravity connector, P2)
+
+| P2 pin | Adapter label | Connect to |
+|---|---|---|
+| 1 | OUT (signal) | D2, through the divider below |
+| 2 | VCC | VBUS (5 V) |
+| 3 | GND | GND |
 
 ```
-Sensor VCC ── VBUS (5 V, when USB powers the board)
-Sensor GND ── GND
-Sensor OUT ── 10 kΩ ──┬── D2
-                      └── 20 kΩ ── GND
+Adapter VCC ── VBUS (5 V)
+Adapter GND ── GND
+Adapter OUT ── 10 kΩ ──┬── D2
+                       └── 20 kΩ ── GND
 ```
 
-5 V × 20 / (10 + 20) ≈ 3.3 V at D2.
+CAUTION: Do not connect OUT directly to a pin. The adapter pulls OUT up to
+5 V, and the Nano ESP32 pins accept only 3.3 V. A 5 V signal can cause
+damage to the board.
+
+Notes:
+
+- VBUS supplies 5 V only when USB supplies power to the board. On the Nano
+  ESP32, VBUS is on by default, with no solder jumper.
+- The adapter has a 4.7 kΩ pull-up resistor from VCC to OUT. This resistor
+  adds to the 10 kΩ resistor. Thus a HIGH at D2 is
+  5 V × 20 / (4.7 + 10 + 20) ≈ 2.9 V, not 3.3 V.
+- The ESP32 and the ESP32-S2 read HIGH above 0.75 × 3.3 V ≈ 2.5 V. The
+  ESP32-S3 value is probably the same, but we did not find it in the
+  datasheet. Measure D2 with a multimeter when water touches the probe.
+- The 20 kΩ resistor pulls D2 to GND when the sensor cable is
+  disconnected. The sketch then reports "no water", and you get an alert.
+  A loose cable does not hide a low water level.
+
+#### Bench check before you install it
+
+1. Connect the parts as shown above. Do not connect USB yet.
+2. Connect USB to the board.
+3. Measure the voltage between D2 and GND. Dry probe: approximately 0 V.
+4. Put the probe tip in a glass of water. Measure again: approximately
+   2.9 V.
+5. If a measurement is more than 3.3 V, disconnect USB. Then examine the
+   divider.
 
 Mount the probe tip at the alert level. It is a point sensor: it only
-tells if there is liquid at that height.
+tells if there is liquid at that height. Keep the probe out of direct
+sunlight and bright light, because they can cause interference.
 
 ## Firmware: Matter contact sensor
 
@@ -49,12 +101,15 @@ ripples do not cause alerts.
 ### Build and flash
 
 1. In the Arduino IDE Boards Manager, install **esp32 by Espressif
-   Systems**, version 4.x. The Arduino "Arduino ESP32 Boards" package has no
+   Systems**, version 4.0.0 or later. The Arduino "Arduino ESP32 Boards" package has no
    Matter library.
 2. Tools > Board: **Arduino Nano ESP32** (from the Espressif package).
 3. Tools > Partition Scheme: **Matter 4MB with spiffs**.
 4. Tools > Erase All Flash Before Sketch Upload: **Enabled** (first upload).
-5. Upload, then open the Serial Monitor at 115200 baud.
+5. Upload. Then open the Serial Monitor at 115200 baud within 5 s.
+
+The sketch prints the pairing codes only once. If you miss them, push the
+reset button on the board.
 
 ### Add to Google Home
 
@@ -79,3 +134,7 @@ Google Home script editor:
 
 Google says that automations are for convenience only. Test the alert for a
 few days before you trust it.
+
+Limit: if the board loses power or Wi-Fi, it sends no alert. The contact
+state does not change, so the automation does not start. Phase 2 adds a
+heartbeat for this.
