@@ -86,8 +86,9 @@ Notes:
    2.9 V.
 5. If a measurement is more than 3.3 V, disconnect USB. Then examine the
    divider.
-6. P2 check: with the probe dry, disconnect the Gravity cable from the
-   adapter. D2 must stay at approximately 0 V. Connect the cable again.
+6. P2 check: keep the probe tip in the water (D2 at approximately 2.9 V).
+   Disconnect the Gravity cable from the adapter. D2 must go to
+   approximately 0 V ("no water", and an alert). Connect the cable again.
 7. P1 check: disconnect the probe from the adapter. D2 goes to
    approximately 2.9 V ("water present"). This result shows the limit
    above. Connect the probe again and make sure that D2 goes back to
