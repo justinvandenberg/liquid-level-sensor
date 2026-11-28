@@ -65,9 +65,17 @@ Notes:
 - The ESP32 and the ESP32-S2 read HIGH above 0.75 × 3.3 V ≈ 2.5 V. The
   ESP32-S3 value is probably the same, but we did not find it in the
   datasheet. Measure D2 with a multimeter when water touches the probe.
-- The 20 kΩ resistor pulls D2 to GND when the sensor cable is
-  disconnected. The sketch then reports "no water", and you get an alert.
-  A loose cable does not hide a low water level.
+- A disconnected connector has two different results:
+  - **P2 (adapter to board) or the signal wire to D2:** the 20 kΩ
+    resistor pulls D2 to GND. The sketch reports "no water", and you get
+    an alert.
+  - **P1 (probe to adapter):** the adapter pull-up holds OUT HIGH. D2
+    reads approximately 2.9 V, the same as a wet probe. The sketch reports
+    "water present", and you get **no alert**, even if the water level
+    goes down.
+- The sketch cannot tell a disconnected probe from a wet probe. Make sure
+  that the P1 connector is fully engaged and that the cable has strain
+  relief. Do the P1 check below again after you move the sensor.
 
 #### Bench check before you install it
 
@@ -78,6 +86,12 @@ Notes:
    2.9 V.
 5. If a measurement is more than 3.3 V, disconnect USB. Then examine the
    divider.
+6. P2 check: with the probe dry, disconnect the Gravity cable from the
+   adapter. D2 must stay at approximately 0 V. Connect the cable again.
+7. P1 check: disconnect the probe from the adapter. D2 goes to
+   approximately 2.9 V ("water present"). This result shows the limit
+   above. Connect the probe again and make sure that D2 goes back to
+   approximately 0 V with the probe dry.
 
 Mount the probe tip at the alert level. It is a point sensor: it only
 tells if there is liquid at that height. Keep the probe out of direct
@@ -93,25 +107,40 @@ Sketch: [`firmware/water_level_matter`](firmware/water_level_matter/water_level_
 | No | Open | Off |
 
 A reading must stay the same for 3 s before the sketch reports it, so
-ripples do not cause alerts.
+ripples do not cause alerts. At startup, the sketch also waits for a
+stable reading and sets the contact state before Matter starts. Thus a
+restart with water at the probe does not show a false Open.
 
 ### Build and flash
 
-1. In the Arduino IDE Boards Manager, install **esp32 by Espressif
-   Systems**, version 4.0.0 or later. The Arduino "Arduino ESP32 Boards" package has no
+1. Arduino IDE > Settings > Additional boards manager URLs: add
+   `https://espressif.github.io/arduino-esp32/package_esp32_index.json`.
+   The default Arduino index has the Espressif core only up to 3.3.12.
+2. In the Boards Manager, install **esp32 by Espressif Systems**, version
+   4.0.0 or later. The Arduino "Arduino ESP32 Boards" package has no
    Matter library.
-2. Tools > Board: **Arduino Nano ESP32** (from the Espressif package).
-3. Tools > Partition Scheme: **Matter 4MB with spiffs**.
-4. Tools > Erase All Flash Before Sketch Upload: **Enabled** (first upload).
+3. Tools > Board: **Arduino Nano ESP32** (from the Espressif package).
+4. Tools > Partition Scheme: **With FAT partition (default)**.
 5. Upload. Then open the Serial Monitor at 115200 baud within 5 s.
+
+Why the default partition scheme: the Nano uploads over DFU, and DFU
+writes only the application. It does not change the partition table that
+is in flash. The Nano default table has the `nvs` partition that Matter
+uses and a 3 MB application partition. It also keeps the `factory`
+partition for double-reset recovery. Do not select "Matter 4MB with
+spiffs". That table has no `factory` partition, and a DFU upload does
+not install it.
+
+Status: the sketch compiles, but we did not do a test on a Nano yet.
+On the first board, make sure that the upload, the commissioning, and
+the double-reset recovery operate correctly.
 
 With `arduino-cli` instead of the IDE:
 
 ```sh
 U=https://espressif.github.io/arduino-esp32/package_esp32_index.json
 arduino-cli core install esp32:esp32@4.0.0 --additional-urls $U
-arduino-cli compile --fqbn esp32:esp32:nano_nora:PartitionScheme=matter \
-  firmware/water_level_matter
+arduino-cli compile --fqbn esp32:esp32:nano_nora firmware/water_level_matter
 ```
 
 The sketch prints the pairing codes only once. If you miss them, push the
