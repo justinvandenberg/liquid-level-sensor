@@ -61,21 +61,79 @@ void handleSerialCommands() {
   }
 }
 
-// Waits until the reading stays the same for DEBOUNCE_MS, or until
-// STARTUP_STABLE_MAX_MS, and returns the last reading.
+// Waits until the reading stays the same for DEBOUNCE_MS and returns it.
+// If the input does not become stable before STARTUP_STABLE_MAX_MS, it
+// returns the state that was present for most of the wait. The last
+// sample could be a short pulse, and a short dry pulse must not give a
+// false Open.
 bool readStableWater() {
   const uint32_t startMs = millis();
   bool value = readWater();
   uint32_t sinceMs = millis();
-  while (millis() - sinceMs < DEBOUNCE_MS && millis() - startMs < STARTUP_STABLE_MAX_MS) {
+  uint32_t wetSamples = 0;
+  uint32_t drySamples = 0;
+  while (millis() - sinceMs < DEBOUNCE_MS) {
+    if (millis() - startMs >= STARTUP_STABLE_MAX_MS) {
+      bool majority = wetSamples >= drySamples;
+      Serial.printf("Sensor input is unstable. Using the majority state: water %s.\r\n",
+                    majority ? "present" : "missing");
+      return majority;
+    }
     delay(100);
     bool now = readWater();
+    if (now) {
+      wetSamples++;
+    } else {
+      drySamples++;
+    }
     if (now != value) {
       value = now;
       sinceMs = millis();
     }
   }
   return value;
+}
+
+// Reads the probe and reports a change after it is stable for DEBOUNCE_MS.
+void updateWaterState() {
+  bool raw = readWater();
+  if (raw != lastRaw) {
+    lastRaw = raw;
+    lastRawChangeMs = millis();
+  }
+
+  bool stable = millis() - lastRawChangeMs >= DEBOUNCE_MS;
+  if (stable && raw != waterSensor.getContact()) {
+    reportContact(raw);
+  }
+}
+
+// Replaces the core's matterWaitUntilReady(), which blocks without a
+// sensor read. If the board is already commissioned, it returns at once,
+// so loop() keeps the contact state current while the controller
+// connects. Otherwise it prints the pairing codes and keeps the sensor
+// read until commissioning is complete.
+void waitForCommissioning() {
+  if (!Matter.isStackStarted()) {
+    // The LED must not show "water present" while the firmware is halted.
+    digitalWrite(LED_PIN, LOW);
+    Serial.println("Error: Matter.begin() failed. Halted. Restart the board.");
+    while (true) {
+      delay(1000);
+    }
+  }
+  if (Matter.isDeviceCommissioned()) {
+    return;
+  }
+
+  Serial.println("Not commissioned. Add the device in Google Home with:");
+  Serial.printf("Manual pairing code: %s\r\n", Matter.getManualPairingCode().c_str());
+  Serial.printf("QR code URL: %s\r\n", Matter.getOnboardingQRCodeUrl().c_str());
+  while (!Matter.isDeviceCommissioned()) {
+    updateWaterState();
+    delay(100);
+  }
+  Serial.println("Commissioned.");
 }
 
 // Sends the state to Matter. The LED and the log change only when Matter
@@ -119,26 +177,12 @@ void setup() {
 
   matterSetExampleIdentity("Water Level Sensor");
   Matter.begin();
-  // Prints the pairing codes if not commissioned, then waits up to 5 min.
-  // It restarts the board if there is still no fabric. loop() reports
-  // changes that occur during this wait.
-  matterWaitUntilReady();
+  waitForCommissioning();
 }
 
 void loop() {
   matterRestartIfNoFabric();
   handleSerialCommands();
-
-  bool raw = readWater();
-  if (raw != lastRaw) {
-    lastRaw = raw;
-    lastRawChangeMs = millis();
-  }
-
-  bool stable = millis() - lastRawChangeMs >= DEBOUNCE_MS;
-  if (stable && raw != waterSensor.getContact()) {
-    reportContact(raw);
-  }
-
+  updateWaterState();
   delay(100);
 }
