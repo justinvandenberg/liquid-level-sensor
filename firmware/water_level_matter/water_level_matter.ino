@@ -14,6 +14,7 @@
 
 #include <Arduino.h>
 #include <Matter.h>
+#include <atomic>
 
 // SEN0205 OUT, through a 10k/20k divider. The adapter has a 4.7k pull-up
 // to 5 V, so a HIGH is about 2.9 V at the pin. If the adapter cable (P2)
@@ -36,6 +37,19 @@ MatterContactSensor waterSensor;
 // Time to wait for the USB Serial Monitor before Matter prints the pairing
 // codes. The codes print only once, and the Nano ESP32 uses native USB.
 const uint32_t SERIAL_WAIT_MS = 5000;
+
+// The core opens the pairing window for 5 min at Matter.begin() and does
+// not open it again by itself. If the window closes before pairing, the
+// sketch restarts the board, which opens a new window. The condition must
+// stay true this long, so that a restart cannot occur in the short time
+// between the window close and the session start of a pairing.
+const uint32_t PAIRING_CLOSED_RESTART_MS = 10000;
+
+// Set by the Matter event callback, which runs on the CHIP task.
+// Assume that the window is open after Matter.begin(), so that a missed
+// "opened" event cannot cause a restart.
+std::atomic<bool> pairingWindowOpen{true};
+std::atomic<bool> pairingSessionActive{false};
 
 bool lastRaw = false;
 uint32_t lastRawChangeMs = 0;
@@ -63,35 +77,37 @@ void handleSerialCommands() {
 
 // Waits until the reading stays the same for DEBOUNCE_MS and returns it.
 // If the input does not become stable before STARTUP_STABLE_MAX_MS, it
-// returns the state that was present for most of the wait. The last
-// sample could be a short pulse, and a short dry pulse must not give a
-// false Open.
+// returns "water present". An input that changes all the time means water
+// at the probe height, not below it. loop() then reports Open only after
+// DEBOUNCE_MS of continuous dry, the same rule as at all other times.
 bool readStableWater() {
   const uint32_t startMs = millis();
   bool value = readWater();
   uint32_t sinceMs = millis();
-  uint32_t wetSamples = 0;
-  uint32_t drySamples = 0;
   while (millis() - sinceMs < DEBOUNCE_MS) {
     if (millis() - startMs >= STARTUP_STABLE_MAX_MS) {
-      bool majority = wetSamples >= drySamples;
-      Serial.printf("Sensor input is unstable. Using the majority state: water %s.\r\n",
-                    majority ? "present" : "missing");
-      return majority;
+      Serial.println("Sensor input is unstable. Starting as water present.");
+      return true;
     }
     delay(100);
     bool now = readWater();
-    if (now) {
-      wetSamples++;
-    } else {
-      drySamples++;
-    }
     if (now != value) {
       value = now;
       sinceMs = millis();
     }
   }
   return value;
+}
+
+// Runs on the CHIP task: it only sets flags.
+void onMatterEvent(matterEvent_t event, const chip::DeviceLayer::ChipDeviceEvent *) {
+  switch (event) {
+    case MATTER_COMMISSIONING_WINDOW_OPEN:      pairingWindowOpen = true; break;
+    case MATTER_COMMISSIONING_WINDOW_CLOSED:    pairingWindowOpen = false; break;
+    case MATTER_COMMISSIONING_SESSION_STARTED:  pairingSessionActive = true; break;
+    case MATTER_COMMISSIONING_SESSION_STOPPED:  pairingSessionActive = false; break;
+    default:                                    break;
+  }
 }
 
 // Reads the probe and reports a change after it is stable for DEBOUNCE_MS.
@@ -129,8 +145,20 @@ void waitForCommissioning() {
   Serial.println("Not commissioned. Add the device in Google Home with:");
   Serial.printf("Manual pairing code: %s\r\n", Matter.getManualPairingCode().c_str());
   Serial.printf("QR code URL: %s\r\n", Matter.getOnboardingQRCodeUrl().c_str());
+  uint32_t pairingClosedSinceMs = 0;
   while (!Matter.isDeviceCommissioned()) {
     updateWaterState();
+
+    if (pairingWindowOpen || pairingSessionActive) {
+      pairingClosedSinceMs = 0;
+    } else if (pairingClosedSinceMs == 0) {
+      pairingClosedSinceMs = millis();
+    } else if (millis() - pairingClosedSinceMs >= PAIRING_CLOSED_RESTART_MS) {
+      Serial.println("Pairing window closed. Restarting to open it again.");
+      delay(500);
+      ESP.restart();
+    }
+
     delay(100);
   }
   Serial.println("Commissioned.");
@@ -176,6 +204,7 @@ void setup() {
   reportContact(lastRaw);
 
   matterSetExampleIdentity("Water Level Sensor");
+  Matter.onEvent(onMatterEvent);
   Matter.begin();
   waitForCommissioning();
 }
