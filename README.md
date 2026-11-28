@@ -3,11 +3,8 @@
 An optical water level sensor on an Arduino Nano ESP32 watches a fish
 tank's water line and sends an alert when the water drops below the probe.
 
-- **Phase 1 (now):** the board is a Matter contact sensor in Google Home.
-  A Google Home automation sends the alert.
-- **Phase 2 (later):** a generic event hub: an iOS app and a small backend.
-  Devices send typed events, and rules trigger outcomes such as push
-  notifications, device commands, and webhooks.
+The board is a Matter contact sensor in Google Home. A Google Home
+automation sends the alert.
 
 ## Hardware
 
@@ -108,6 +105,15 @@ ripples do not cause alerts.
 4. Tools > Erase All Flash Before Sketch Upload: **Enabled** (first upload).
 5. Upload. Then open the Serial Monitor at 115200 baud within 5 s.
 
+With `arduino-cli` instead of the IDE:
+
+```sh
+U=https://espressif.github.io/arduino-esp32/package_esp32_index.json
+arduino-cli core install esp32:esp32@4.0.0 --additional-urls $U
+arduino-cli compile --fqbn esp32:esp32:nano_nora:PartitionScheme=matter \
+  firmware/water_level_matter
+```
+
 The sketch prints the pairing codes only once. If you miss them, push the
 reset button on the board.
 
@@ -136,5 +142,4 @@ Google says that automations are for convenience only. Test the alert for a
 few days before you trust it.
 
 Limit: if the board loses power or Wi-Fi, it sends no alert. The contact
-state does not change, so the automation does not start. Phase 2 adds a
-heartbeat for this.
+state does not change, so the automation does not start.
