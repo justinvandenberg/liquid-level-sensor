@@ -1,7 +1,8 @@
 // Water level sensor as a Matter contact sensor.
 //
-// Board: Arduino Nano ESP32, with Espressif's "esp32" core 4.x (not
-// Arduino's "arduino_esp32" package, which has no Matter library).
+// Board: Arduino Nano ESP32, with Espressif's "esp32" core 4.0.0 or later
+// (not Arduino's "arduino_esp32" package, which has no Matter library).
+// The matter* helpers below come from the core's MatterHelpers.h.
 // Tools > Partition Scheme: "Matter 4MB with spiffs".
 //
 // Mapping: water at the probe = contact Closed, no water = contact Open.
@@ -12,7 +13,10 @@
 #include <Arduino.h>
 #include <Matter.h>
 
-// SEN0205 signal, through a 10k/20k divider (5 V -> 3.3 V).
+// SEN0205 OUT, through a 10k/20k divider. The adapter has a 4.7k pull-up
+// to 5 V, so a HIGH is about 2.9 V at the pin. The 20k also pulls the pin
+// LOW when the sensor is disconnected, so a loose cable reads as "no water"
+// and causes an alert instead of a silent failure.
 const uint8_t SENSOR_PIN = D2;
 // Mirrors the reported state: on = water at the probe.
 const uint8_t LED_PIN = LED_BUILTIN;
@@ -23,8 +27,14 @@ const uint32_t DEBOUNCE_MS = 3000;
 
 MatterContactSensor waterSensor;
 
+// Time to wait for the USB Serial Monitor before Matter prints the pairing
+// codes. The codes print only once, and the Nano ESP32 uses native USB.
+const uint32_t SERIAL_WAIT_MS = 5000;
+
 bool lastRaw = false;
 uint32_t lastRawChangeMs = 0;
+// Prevents a log line every loop while a failed update is retried.
+bool reportErrorShown = false;
 
 bool readWater() {
   // SEN0205 output is HIGH when liquid is at the probe.
@@ -45,8 +55,27 @@ void handleSerialCommands() {
   }
 }
 
+// Sends the state to Matter. The LED and the log change only when Matter
+// accepts the state, so they always agree with Google Home. If the update
+// fails, getContact() keeps the old state and loop() tries again.
+void reportContact(bool water) {
+  if (!waterSensor.setContact(water)) {
+    if (!reportErrorShown) {
+      Serial.println("Error: Matter did not accept the contact state. Retrying.");
+      reportErrorShown = true;
+    }
+    return;
+  }
+  reportErrorShown = false;
+  digitalWrite(LED_PIN, water ? HIGH : LOW);
+  Serial.printf("Water %s.\r\n", water ? "present (Closed)" : "missing (Open)");
+}
+
 void setup() {
   Serial.begin(115200);
+  while (!Serial && millis() < SERIAL_WAIT_MS) {
+    delay(10);
+  }
   pinMode(SENSOR_PIN, INPUT);
   pinMode(LED_PIN, OUTPUT);
   digitalWrite(LED_PIN, LOW);
@@ -56,14 +85,16 @@ void setup() {
   waterSensor.begin();
   matterSetExampleIdentity("Water Level Sensor");
   Matter.begin();
-  // Blocks until the device is commissioned and connected.
+  // Prints the pairing codes if not commissioned, then waits up to 5 min.
+  // It restarts the board if there is still no fabric, so the sensor is
+  // read only after commissioning.
   matterWaitUntilReady();
 
+  // The first reading is not debounced. loop() corrects it after
+  // DEBOUNCE_MS if it was a ripple.
   lastRaw = readWater();
   lastRawChangeMs = millis();
-  waterSensor.setContact(lastRaw);
-  digitalWrite(LED_PIN, lastRaw ? HIGH : LOW);
-  Serial.printf("Start: water %s.\r\n", lastRaw ? "present" : "missing");
+  reportContact(lastRaw);
 }
 
 void loop() {
@@ -78,9 +109,7 @@ void loop() {
 
   bool stable = millis() - lastRawChangeMs >= DEBOUNCE_MS;
   if (stable && raw != waterSensor.getContact()) {
-    waterSensor.setContact(raw);
-    digitalWrite(LED_PIN, raw ? HIGH : LOW);
-    Serial.printf("Water %s.\r\n", raw ? "present (Closed)" : "missing (Open)");
+    reportContact(raw);
   }
 
   delay(100);
