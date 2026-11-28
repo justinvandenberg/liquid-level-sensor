@@ -3,7 +3,9 @@
 // Board: Arduino Nano ESP32, with Espressif's "esp32" core 4.0.0 or later
 // (not Arduino's "arduino_esp32" package, which has no Matter library).
 // The matter* helpers below come from the core's MatterHelpers.h.
-// Tools > Partition Scheme: "Matter 4MB with spiffs".
+// Tools > Partition Scheme: "With FAT partition (default)". The Nano
+// uploads over DFU, which does not change the partition table, and the
+// default table has the nvs partition that Matter needs.
 //
 // Mapping: water at the probe = contact Closed, no water = contact Open.
 // In Google Home, "sensor opens" means the water dropped.
@@ -14,9 +16,10 @@
 #include <Matter.h>
 
 // SEN0205 OUT, through a 10k/20k divider. The adapter has a 4.7k pull-up
-// to 5 V, so a HIGH is about 2.9 V at the pin. The 20k also pulls the pin
-// LOW when the sensor is disconnected, so a loose cable reads as "no water"
-// and causes an alert instead of a silent failure.
+// to 5 V, so a HIGH is about 2.9 V at the pin. If the adapter cable (P2)
+// disconnects, the 20k pulls the pin LOW: "no water", and an alert. If the
+// probe (P1) disconnects, the pull-up holds the pin HIGH: "water present",
+// the same as a wet probe. The sketch cannot detect that fault.
 const uint8_t SENSOR_PIN = D2;
 // Mirrors the reported state: on = water at the probe.
 const uint8_t LED_PIN = LED_BUILTIN;
@@ -24,6 +27,9 @@ const uint8_t LED_PIN = LED_BUILTIN;
 // A reading must stay the same this long before it is reported.
 // Ripples and splashes toggle the sensor output for short periods.
 const uint32_t DEBOUNCE_MS = 3000;
+// Limit for the startup wait for a stable reading, so that a sensor that
+// changes all the time cannot stop Matter from starting.
+const uint32_t STARTUP_STABLE_MAX_MS = 30000;
 
 MatterContactSensor waterSensor;
 
@@ -55,6 +61,23 @@ void handleSerialCommands() {
   }
 }
 
+// Waits until the reading stays the same for DEBOUNCE_MS, or until
+// STARTUP_STABLE_MAX_MS, and returns the last reading.
+bool readStableWater() {
+  const uint32_t startMs = millis();
+  bool value = readWater();
+  uint32_t sinceMs = millis();
+  while (millis() - sinceMs < DEBOUNCE_MS && millis() - startMs < STARTUP_STABLE_MAX_MS) {
+    delay(100);
+    bool now = readWater();
+    if (now != value) {
+      value = now;
+      sinceMs = millis();
+    }
+  }
+  return value;
+}
+
 // Sends the state to Matter. The LED and the log change only when Matter
 // accepts the state, so they always agree with Google Home. If the update
 // fails, getContact() keeps the old state and loop() tries again.
@@ -82,19 +105,24 @@ void setup() {
 
   // The ESP32-S3 commissions over BLE: Google Home sends the Wi-Fi
   // credentials, so the sketch has none.
-  waterSensor.begin();
+  if (!waterSensor.begin()) {
+    Serial.println("Error: the Matter contact sensor endpoint did not start.");
+  }
+
+  // The endpoint starts Open. Set the real, stable state before
+  // Matter.begin(): the library keeps it and applies it when the stack
+  // starts. Otherwise a controller can read Open after a restart while the
+  // probe is wet, and send a false low-water alert.
+  lastRaw = readStableWater();
+  lastRawChangeMs = millis();
+  reportContact(lastRaw);
+
   matterSetExampleIdentity("Water Level Sensor");
   Matter.begin();
   // Prints the pairing codes if not commissioned, then waits up to 5 min.
-  // It restarts the board if there is still no fabric, so the sensor is
-  // read only after commissioning.
+  // It restarts the board if there is still no fabric. loop() reports
+  // changes that occur during this wait.
   matterWaitUntilReady();
-
-  // The first reading is not debounced. loop() corrects it after
-  // DEBOUNCE_MS if it was a ripple.
-  lastRaw = readWater();
-  lastRawChangeMs = millis();
-  reportContact(lastRaw);
 }
 
 void loop() {
