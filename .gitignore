@@ -1,0 +1,12 @@
+# Arduino build output
+build/
+*.bin
+*.elf
+*.map
+
+# macOS
+.DS_Store
+
+# Local Claude Code state
+.claude/settings.local.json
+.claude/.cc-writes/
