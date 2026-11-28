@@ -89,10 +89,12 @@ Notes:
 6. P2 check: keep the probe tip in the water (D2 at approximately 2.9 V).
    Disconnect the Gravity cable from the adapter. D2 must go to
    approximately 0 V ("no water", and an alert). Connect the cable again.
-7. P1 check: disconnect the probe from the adapter. D2 goes to
-   approximately 2.9 V ("water present"). This result shows the limit
-   above. Connect the probe again and make sure that D2 goes back to
-   approximately 0 V with the probe dry.
+7. P1 check: remove the probe from the water and dry the tip. Make sure
+   that D2 is approximately 0 V.
+8. Disconnect the probe from the adapter. D2 goes to approximately 2.9 V
+   ("water present"). This result shows the limit above.
+9. Connect the probe again. Make sure that D2 goes back to approximately
+   0 V.
 
 Mount the probe tip at the alert level. It is a point sensor: it only
 tells if there is liquid at that height. Keep the probe out of direct
@@ -110,7 +112,9 @@ Sketch: [`firmware/water_level_matter`](firmware/water_level_matter/water_level_
 A reading must stay the same for 3 s before the sketch reports it, so
 ripples do not cause alerts. At startup, the sketch also waits for a
 stable reading and sets the contact state before Matter starts. Thus a
-restart with water at the probe does not show a false Open.
+restart with water at the probe does not show a false Open. If the
+reading does not become stable within 30 s, the sketch starts as "water
+present". It then reports Open only after 3 s of continuous dry.
 
 ### Build and flash
 
@@ -146,6 +150,10 @@ arduino-cli compile --fqbn esp32:esp32:nano_nora firmware/water_level_matter
 
 The sketch prints the pairing codes only once. If you miss them, push the
 reset button on the board.
+
+The pairing window stays open for 5 min. If you do not pair the board in
+that time, the board restarts by itself and opens a new window. The
+pairing codes do not change.
 
 ### Add to Google Home
 
