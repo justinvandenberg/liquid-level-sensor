@@ -38,8 +38,9 @@ MatterContactSensor waterSensor;
 // codes. The codes print only once, and the Nano ESP32 uses native USB.
 const uint32_t SERIAL_WAIT_MS = 5000;
 
-// The core opens the pairing window for 5 min at Matter.begin() and does
-// not open it again by itself. If the window closes before pairing, the
+// The Matter stack opens the pairing window for 15 min at Matter.begin()
+// (CONFIG_CHIP_DISCOVERY_TIMEOUT_SECS=900 in core 4.0.0 for the ESP32-S3).
+// When the window expires, the stack does not open it again by itself. If the window closes before pairing, the
 // sketch restarts the board, which opens a new window. The condition must
 // stay true this long, so that a restart cannot occur in the short time
 // between the window close and the session start of a pairing.
@@ -102,7 +103,12 @@ bool readStableWater() {
 // Runs on the CHIP task: it only sets flags.
 void onMatterEvent(matterEvent_t event, const chip::DeviceLayer::ChipDeviceEvent *) {
   switch (event) {
-    case MATTER_COMMISSIONING_WINDOW_OPEN:      pairingWindowOpen = true; break;
+    // After a failed pairing attempt, the stack opens the window again but
+    // does not send SESSION_STOPPED. An open window means no active session.
+    case MATTER_COMMISSIONING_WINDOW_OPEN:
+      pairingWindowOpen = true;
+      pairingSessionActive = false;
+      break;
     case MATTER_COMMISSIONING_WINDOW_CLOSED:    pairingWindowOpen = false; break;
     case MATTER_COMMISSIONING_SESSION_STARTED:  pairingSessionActive = true; break;
     case MATTER_COMMISSIONING_SESSION_STOPPED:  pairingSessionActive = false; break;
