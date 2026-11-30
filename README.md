@@ -88,7 +88,9 @@ Notes:
    divider.
 6. P2 check: keep the probe tip in the water (D2 at approximately 2.9 V).
    Disconnect the Gravity cable from the adapter. D2 must go to
-   approximately 0 V ("no water", and an alert). Connect the cable again.
+   approximately 0 V ("no water"). Connect the cable again. To check that
+   this disconnect also sends an alert, do the alert test below after
+   you set up Google Home.
 7. P1 check: remove the probe from the water and dry the tip. Make sure
    that D2 is approximately 0 V.
 8. Disconnect the probe from the adapter. D2 goes to approximately 2.9 V
@@ -148,10 +150,17 @@ arduino-cli core install esp32:esp32@4.0.0 --additional-urls $U
 arduino-cli compile --fqbn esp32:esp32:nano_nora firmware/water_level_matter
 ```
 
+To run the host simulation of the startup and pairing logic (no board,
+needs a C++17 compiler):
+
+```sh
+python3 test/sim_startup.py
+```
+
 The sketch prints the pairing codes only once. If you miss them, push the
 reset button on the board.
 
-The pairing window stays open for 5 min. If you do not pair the board in
+The pairing window stays open for 15 min. If you do not pair the board in
 that time, the board restarts by itself and opens a new window. The
 pairing codes do not change.
 
@@ -175,6 +184,16 @@ Google Home script editor:
 - Starter: the sensor opens (water dropped).
 - Action: `home.command.Notification`.
 - Optional: a second automation when the sensor closes ("topped off").
+
+Alert test, after you set up the automation:
+
+1. Put the probe tip in water. Make sure that Google Home shows the
+   sensor as Closed.
+2. Disconnect the Gravity cable (P2) from the adapter for at least 3 s.
+3. Make sure that Google Home shows Open and that your phone gets the
+   notification.
+4. Connect the cable again. Make sure that the sensor goes back to
+   Closed.
 
 Google says that automations are for convenience only. Test the alert for a
 few days before you trust it.
