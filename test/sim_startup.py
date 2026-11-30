@@ -96,17 +96,41 @@ void checkDocumentedConstants() {
   report("constant: PAIRING_CLOSED_RESTART_MS is 10 s", PAIRING_CLOSED_RESTART_MS == 10000, d);
 }
 
+// Thrown when the simulated time passes SIM_LIMIT_MS, so that a case
+// that never returns fails alone and the other cases still run.
+struct Timeout {};
+const uint32_t SIM_LIMIT_MS = 3600000;
+
+// Throws Timeout when the simulated time passes SIM_LIMIT_MS.
+void enforceLimit(uint32_t t) {
+  if (t > SIM_LIMIT_MS) {
+    throw Timeout{};
+  }
+}
+
+// The flag values at boot, saved from the sketch's own initializers
+// before any case runs. Each simulated boot starts from these values.
+bool bootWindowOpen;
+bool bootSessionActive;
+
 // Checks the returned state and the exact time when readStableWater() returned.
 void stable(const char *name, std::function<bool(uint32_t)> p, bool expectWet, uint32_t expectMs) {
   now_ms = 0;
-  tick = nullptr;
+  tick = enforceLimit;
   probe = p;
-  bool r = readStableWater();
-  bool ok = r == expectWet && now_ms == expectMs;
   char d[80];
-  snprintf(d, sizeof d, "%s at %u ms (expected %s at %u ms)", r ? "wet" : "dry", now_ms,
-           expectWet ? "wet" : "dry", expectMs);
-  report(name, ok, d);
+  try {
+    bool r = readStableWater();
+    bool ok = r == expectWet && now_ms == expectMs;
+    snprintf(d, sizeof d, "%s at %u ms (expected %s at %u ms)", r ? "wet" : "dry", now_ms,
+             expectWet ? "wet" : "dry", expectMs);
+    report(name, ok, d);
+  } catch (Timeout &) {
+    snprintf(d, sizeof d, "TIMED OUT at %u ms (expected %s at %u ms)", now_ms, expectWet ? "wet" : "dry",
+             expectMs);
+    report(name, false, d);
+  }
+  tick = nullptr;
 }
 
 const int OPEN = MATTER_COMMISSIONING_WINDOW_OPEN;
@@ -120,22 +144,15 @@ const char *outcomeName(Outcome o) {
   return o == RESTARTED ? "restarted" : o == COMMISSIONED ? "commissioned" : "TIMED OUT";
 }
 
-// Thrown when the simulated time passes SIM_LIMIT_MS. A sketch that never
-// restarts and never returns would otherwise wait forever.
-struct Timeout {};
-const uint32_t SIM_LIMIT_MS = 3600000;
-
 // Runs waitForCommissioning() with a timeline of events and returns how
 // it ended. `at` receives the simulated time of the end.
 Outcome pair(std::multimap<uint32_t, int> timeline, uint32_t &at) {
   now_ms = 0;
-  pairingWindowOpen = true;
-  pairingSessionActive = false;
+  pairingWindowOpen = bootWindowOpen;
+  pairingSessionActive = bootSessionActive;
   Matter.commissioned = false;
   tick = [&](uint32_t t) {
-    if (t > SIM_LIMIT_MS) {
-      throw Timeout{};
-    }
+    enforceLimit(t);
     auto range = timeline.equal_range(t);
     for (auto i = range.first; i != range.second; ++i) {
       if (i->second == DONE) {
@@ -180,6 +197,8 @@ void expectCommissioned(const char *name, std::multimap<uint32_t, int> timeline,
 }
 
 int main() {
+  bootWindowOpen = pairingWindowOpen;
+  bootSessionActive = pairingSessionActive;
   checkDocumentedConstants();
 
   const uint32_t D = DEBOUNCE_MS;
