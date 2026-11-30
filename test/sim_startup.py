@@ -19,6 +19,8 @@ import sys
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+# Wall-clock limit for one simulator run.
+RUN_TIMEOUT_S = 60
 SKETCH = ROOT / "firmware/water_level_matter/water_level_matter.ino"
 # Declarations copied from the sketch, so the test uses the real values.
 DECLARATIONS = [
@@ -197,6 +199,9 @@ void expectCommissioned(const char *name, std::multimap<uint32_t, int> timeline,
 }
 
 int main() {
+  // Line buffering, so that the completed cases are visible if the runner
+  // stops a hung simulator.
+  setvbuf(stdout, nullptr, _IOLBF, 0);
   bootWindowOpen = pairingWindowOpen;
   bootSessionActive = pairingSessionActive;
   checkDocumentedConstants();
@@ -260,7 +265,16 @@ def main() -> int:
         exe = pathlib.Path(tmp) / "sim"
         cpp.write_text(code)
         subprocess.run(["c++", "-std=c++17", "-Wall", "-o", str(exe), str(cpp)], check=True)
-        return subprocess.run([str(exe)]).returncode
+        # The simulated-time limit works only while the sketch calls delay().
+        # If the sketch stops calling it, the simulated clock stops too, so
+        # a wall-clock limit is necessary. A normal run takes under 1 s.
+        try:
+            return subprocess.run([str(exe)], timeout=RUN_TIMEOUT_S).returncode
+        except subprocess.TimeoutExpired:
+            print(f"FAIL: the simulator did not finish in {RUN_TIMEOUT_S} s. "
+                  "The case after the last PASS or FAIL line hung, possibly "
+                  "because the simulated clock stopped.")
+            return 1
 
 
 if __name__ == "__main__":
