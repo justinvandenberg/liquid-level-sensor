@@ -62,6 +62,16 @@ bool readWater() {
   return digitalRead(SENSOR_PIN) == HIGH;
 }
 
+// Stops the firmware. The LED must not show "water present" while the
+// firmware is halted.
+void halt(const char *message) {
+  digitalWrite(LED_PIN, LOW);
+  Serial.println(message);
+  while (true) {
+    delay(1000);
+  }
+}
+
 // The Nano ESP32 has no free boot button for the example's long-press
 // reset, so decommissioning is a Serial command instead.
 void handleSerialCommands() {
@@ -137,12 +147,7 @@ void updateWaterState() {
 // read until commissioning is complete.
 void waitForCommissioning() {
   if (!Matter.isStackStarted()) {
-    // The LED must not show "water present" while the firmware is halted.
-    digitalWrite(LED_PIN, LOW);
-    Serial.println("Error: Matter.begin() failed. Halted. Restart the board.");
-    while (true) {
-      delay(1000);
-    }
+    halt("Error: Matter.begin() failed. Halted. Restart the board.");
   }
   if (Matter.isDeviceCommissioned()) {
     return;
@@ -197,8 +202,10 @@ void setup() {
 
   // The ESP32-S3 commissions over BLE: Google Home sends the Wi-Fi
   // credentials, so the sketch has none.
+  // Without the endpoint, setContact() always fails, and Google Home
+  // would get a device that never reports. A retry gets the same result.
   if (!waterSensor.begin()) {
-    Serial.println("Error: the Matter contact sensor endpoint did not start.");
+    halt("Error: the Matter contact sensor endpoint did not start. Halted. Restart the board.");
   }
 
   // The endpoint starts Open. Set the real, stable state before
