@@ -13,6 +13,9 @@ import schemdraw
 import schemdraw.elements as elm
 
 schemdraw.use("svg")
+# Place text with plain baselines, not "dominant-baseline". Safari does not
+# apply dominant-baseline to multi-line text, so labels moved up there.
+schemdraw.svgconfig.useBatik = True
 OUT_FILE = pathlib.Path(__file__).with_name("wiring.svg")
 
 # P1 pins 1-4, top to bottom. The wire colors come from an unofficial
@@ -74,7 +77,7 @@ with schemdraw.Drawing(file=str(OUT_FILE), show=False) as d:
             ],
         )
         .fill("#cfe3ff")
-        .label("Sensor adapter board", "top", fontsize=14)
+        .label("Sensor adapter board", "top", fontsize=14, ofst=0.3)
         .at((6, 0))
     )
 
@@ -90,7 +93,7 @@ with schemdraw.Drawing(file=str(OUT_FILE), show=False) as d:
         start = getattr(probe, f"w{i}")
         end = getattr(adapter, f"p1_{i}")
         d.add(elm.Line(color=color, lw=3).at(start).to(end)
-              .label(color_name, "top", fontsize=11, color=NOTE_COLOR))
+              .label(color_name, "top", fontsize=11, color=NOTE_COLOR, ofst=0.25))
 
     nano = d.add(
         elm.Ic(
@@ -119,7 +122,7 @@ with schemdraw.Drawing(file=str(OUT_FILE), show=False) as d:
     # Signal: OUT, through 2 kΩ, to D2. The junction also goes down
     # through 10 kΩ to ground.
     r1 = d.add(elm.Resistor().at(adapter.out).right().length(5)
-               .label("2 kΩ", "top")
+               .label("2 kΩ", "top", ofst=0.25)
                .label("red-black-black-\nbrown-brown", "bottom", fontsize=10,
                       color=NOTE_COLOR))
     junction = (r1.end[0] + 2, r1.end[1])
