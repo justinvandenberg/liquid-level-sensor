@@ -12,7 +12,7 @@ automation sends the alert.
 |---|---|
 | Arduino Nano ESP32 | ESP32-S3 (u-blox NORA-W106), Wi-Fi + BLE, 3.3 V GPIO |
 | DFRobot SEN0205 (FS-IR02) | Photoelectric liquid level sensor, 5 V. Output HIGH (> 4.6 V) = liquid, LOW (< 0.1 V) = no liquid. ±0.5 mm. Sunlight can interfere. [Wiki](https://wiki.dfrobot.com/sen0205/) |
-| 10 kΩ and 20 kΩ resistors | Voltage divider for the 5 V signal |
+| 2 kΩ and 10 kΩ resistors | Voltage divider for the 5 V signal |
 
 ### Connections
 
@@ -57,8 +57,8 @@ connection.
 ```
 Adapter VCC ── VBUS (5 V)
 Adapter GND ── GND
-Adapter OUT ── 10 kΩ ──┬── D2
-                       └── 20 kΩ ── GND
+Adapter OUT ── 2 kΩ ──┬── D2
+                      └── 10 kΩ ── GND
 ```
 
 CAUTION: Do not connect OUT directly to a pin. The adapter pulls OUT up to
@@ -69,18 +69,26 @@ Notes:
 
 - VBUS supplies 5 V only when USB supplies power to the board. On the Nano
   ESP32, VBUS is on by default, with no solder jumper.
-- The adapter has a 4.7 kΩ pull-up resistor from VCC to OUT. This resistor
-  adds to the 10 kΩ resistor. Thus a HIGH at D2 is
-  5 V × 20 / (4.7 + 10 + 20) ≈ 2.9 V, not 3.3 V.
+- The adapter has a 4.7 kΩ pull-up resistor from VCC to OUT, and no
+  active parts. The probe only pulls OUT LOW. The pull-up adds to the
+  2 kΩ resistor. Thus a HIGH at D2 is
+  5 V × 10 / (4.7 + 2 + 10) ≈ 3.0 V, not 3.3 V. USB supplies 4.75 V to
+  5.25 V, so D2 is 2.8 V to 3.1 V.
+- Put the 2 kΩ resistor between OUT and D2, and the 10 kΩ resistor
+  between D2 and GND. If you swap them, D2 is approximately 0.6 V and
+  never reads HIGH. Do not use a 20 kΩ resistor (red-black-black-red-brown)
+  in place of the 2 kΩ resistor (red-black-black-brown-brown).
+- Other pairs also work if D2 stays between 2.5 V and 3.3 V. For example,
+  10 kΩ to D2 and 20 kΩ to GND gives 2.7 V to 3.0 V.
 - The ESP32 and the ESP32-S2 read HIGH above 0.75 × 3.3 V ≈ 2.5 V. The
   ESP32-S3 value is probably the same, but we did not find it in the
   datasheet. Measure D2 with a multimeter when water touches the probe.
 - A disconnected connector has two different results:
-  - **P2 (adapter to board) or the signal wire to D2:** the 20 kΩ
+  - **P2 (adapter to board) or the signal wire to D2:** the 10 kΩ
     resistor pulls D2 to GND. The sketch reports "no water", and you get
     an alert.
   - **P1 (probe to adapter):** the adapter pull-up holds OUT HIGH. D2
-    reads approximately 2.9 V, the same as a wet probe. The sketch reports
+    reads approximately 3.0 V, the same as a wet probe. The sketch reports
     "water present", and you get **no alert**, even if the water level
     goes down.
 - The sketch cannot tell a disconnected probe from a wet probe. Make sure
@@ -93,17 +101,17 @@ Notes:
 2. Connect USB to the board.
 3. Measure the voltage between D2 and GND. Dry probe: approximately 0 V.
 4. Put the probe tip in a glass of water. Measure again: approximately
-   2.9 V.
+   3.0 V.
 5. If a measurement is more than 3.3 V, disconnect USB. Then examine the
    divider.
-6. P2 check: keep the probe tip in the water (D2 at approximately 2.9 V).
+6. P2 check: keep the probe tip in the water (D2 at approximately 3.0 V).
    Disconnect the Gravity cable from the adapter. D2 must go to
    approximately 0 V ("no water"). Connect the cable again. To check that
    this disconnect also sends an alert, do the alert test below after
    you set up Google Home.
 7. P1 check: remove the probe from the water and dry the tip. Make sure
    that D2 is approximately 0 V.
-8. Disconnect the probe from the adapter. D2 goes to approximately 2.9 V
+8. Disconnect the probe from the adapter. D2 goes to approximately 3.0 V
    ("water present"). This result shows the limit above.
 9. Connect the probe again. Make sure that D2 goes back to approximately
    0 V.

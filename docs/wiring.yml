@@ -18,7 +18,7 @@ connectors:
   Divider:
     type: Voltage divider
     pinlabels: [IN, MID, GND]
-    notes: R1 10 kΩ from IN to MID. R2 20 kΩ from MID to GND.
+    notes: R1 2 kΩ from IN to MID. R2 10 kΩ from MID to GND.
   Nano:
     type: Arduino Nano ESP32
     pinlabels: [D2, VBUS, GND]
@@ -38,7 +38,7 @@ cables:
     type: Jumper wires
     category: bundle
     wirecount: 2
-    notes: D2 is about 2.9 V when the probe is wet.
+    notes: D2 is about 3.0 V when the probe is wet.
 
 connections:
   # Probe to adapter connector P1.

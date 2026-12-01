@@ -16,9 +16,9 @@
 #include <Matter.h>
 #include <atomic>
 
-// SEN0205 OUT, through a 10k/20k divider. The adapter has a 4.7k pull-up
-// to 5 V, so a HIGH is about 2.9 V at the pin. If the adapter cable (P2)
-// disconnects, the 20k pulls the pin LOW: "no water", and an alert. If the
+// SEN0205 OUT, through a 2k/10k divider. The adapter has a 4.7k pull-up
+// to 5 V, so a HIGH is about 3.0 V at the pin. If the adapter cable (P2)
+// disconnects, the 10k pulls the pin LOW: "no water", and an alert. If the
 // probe (P1) disconnects, the pull-up holds the pin HIGH: "water present",
 // the same as a wet probe. The sketch cannot detect that fault.
 const uint8_t SENSOR_PIN = D2;
