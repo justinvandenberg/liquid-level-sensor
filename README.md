@@ -19,6 +19,16 @@ automation sends the alert.
 The sensor has two parts: the probe and the Gravity adapter board. The
 probe connects to the adapter. The adapter connects to the Nano ESP32.
 
+![Wiring diagram](docs/wiring.svg)
+
+The diagram comes from [`docs/wiring.yml`](docs/wiring.yml). If you
+change the wiring, change the YAML file and the tables below, then make
+the diagram again with [WireViz](https://github.com/wireviz/WireViz):
+
+```sh
+wireviz -f s docs/wiring.yml
+```
+
 The pin data comes from the DFRobot
 [schematic](https://dfimg.dfrobot.com/wiki/17466/SEN0205_fs-ir02_schematics_1.0.pdf).
 DFRobot does not give the wire colors in text. Compare the colors with the

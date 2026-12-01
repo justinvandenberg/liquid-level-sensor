@@ -1,0 +1,59 @@
+# Wiring diagram source for WireViz (https://github.com/wireviz/WireViz).
+# Keep it the same as the Connections tables in README.md.
+# Generate docs/wiring.svg: wireviz -f s docs/wiring.yml
+
+metadata:
+  title: Water level sensor wiring
+
+connectors:
+  Probe:
+    type: DFRobot FS-IR02 probe
+    pinlabels: [GND, GND, VCC, OUT]
+    notes: Optical probe tip, with a fixed cable
+  Adapter:
+    type: DFRobot SEN0205 adapter
+    pins: [P1.1, P1.2, P1.3, P1.4, P2.1, P2.2, P2.3]
+    pinlabels: [GND, GND, VCC, OUT, OUT, VCC, GND]
+    notes: P1 is XH2.54, 4-pin. P2 is PH2.0 Gravity, 3-pin.
+  Divider:
+    type: Voltage divider
+    pinlabels: [IN, MID, GND]
+    notes: R1 10 kΩ from IN to MID. R2 20 kΩ from MID to GND.
+  Nano:
+    type: Arduino Nano ESP32
+    pinlabels: [D2, VBUS, GND]
+    notes: GPIO is 3.3 V only. VBUS is 5 V on USB power.
+
+cables:
+  W1:
+    type: Probe cable
+    wirecount: 4
+    colors: [RD, YE, BU, WH]
+    notes: Unofficial colors. Compare with the adapter labels.
+  W2:
+    type: Gravity cable
+    wirecount: 3
+    notes: OUT is 5 V. Do not connect it directly to D2.
+  J:
+    type: Jumper wires
+    category: bundle
+    wirecount: 2
+    notes: D2 is about 2.9 V when the probe is wet.
+
+connections:
+  # Probe to adapter connector P1.
+  - - Probe: [1-4]
+    - W1: [1-4]
+    - Adapter: [P1.1, P1.2, P1.3, P1.4]
+  # Adapter OUT to the divider input.
+  - - Adapter: [P2.1]
+    - W2: [1]
+    - Divider: [1]
+  # Adapter power.
+  - - Adapter: [P2.2, P2.3]
+    - W2: [2, 3]
+    - Nano: [2, 3]
+  # Divider output to D2, and divider ground to GND.
+  - - Divider: [2, 3]
+    - J: [1, 2]
+    - Nano: [1, 3]
