@@ -30,7 +30,7 @@ DECLARATIONS = [
     "std::atomic<bool> pairingWindowOpen",
     "std::atomic<bool> pairingSessionActive",
 ]
-FUNCTIONS = ["bool readStableWater() {", "void onMatterEvent(", "void waitForCommissioning() {"]
+FUNCTIONS = ["void halt(", "bool readStableWater() {", "void onMatterEvent(", "void waitForCommissioning() {"]
 
 MOCKS = r"""
 #include <atomic>
