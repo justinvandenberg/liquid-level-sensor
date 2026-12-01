@@ -201,8 +201,14 @@ void waitForCommissioning() {
       pairingClosedSinceMs = millis();
     } else if (millis() - pairingClosedSinceMs >= PAIRING_CLOSED_RESTART_MS) {
       Serial.println("Pairing window closed. Restarting to open it again.");
-      delay(500);
-      ESP.restart();
+      delay(500);  // Lets the log line reach the Serial Monitor.
+      // The window can open, or a session can start, during the delay.
+      if (pairingWindowOpen || pairingSessionActive || Matter.isDeviceCommissioned()) {
+        Serial.println("Pairing is active again. Restart cancelled.");
+        pairingClosedSinceMs = 0;
+      } else {
+        ESP.restart();
+      }
     }
 
     delay(100);

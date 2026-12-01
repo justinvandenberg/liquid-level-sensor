@@ -406,6 +406,10 @@ int main() {
                      130000);
   expectRestart("pairing: last attempt fails, STOPPED, window stays closed",
                 {{60000, START}, {61000, CLOSED}, {70000, STOP}}, 70000);
+  // The restart is due at 70000 ms. The window opens and a session starts
+  // during the 500 ms log delay, before ESP.restart().
+  expectCommissioned("pairing: window reopens and a session starts just before the restart",
+                     {{60000, CLOSED}, {70200, OPEN}, {70300, START}, {90000, DONE}}, 90000);
 
   loopCases();
 
