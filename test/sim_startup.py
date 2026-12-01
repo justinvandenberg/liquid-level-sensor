@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Host simulation of the sketch's startup and pairing logic.
+"""Host simulation of the sketch's startup, pairing, and loop logic.
 
-Extracts the timing constants, the pairing flags, readStableWater(),
-onMatterEvent(), and waitForCommissioning() from the sketch. Compiles
-them with mocks for the clock, the probe, Matter, and ESP.restart(), and
-runs scripted cases. No board is needed.
+Extracts the constants, the state variables, and the functions from
+readStableWater() to loop() from the sketch. Compiles them with mocks for
+the clock, the probe, the Serial input, the contact sensor endpoint,
+Matter, and ESP.restart(), and runs scripted cases. No board is needed.
 
 Each case checks the result and the elapsed time against the sketch's
 own constants. A separate check compares those constants with the
@@ -29,13 +29,33 @@ DECLARATIONS = [
     "const uint32_t PAIRING_CLOSED_RESTART_MS",
     "std::atomic<bool> pairingWindowOpen",
     "std::atomic<bool> pairingSessionActive",
+    "const size_t SERIAL_COMMAND_MAX",
+    "const uint32_t SERIAL_COMMAND_IDLE_MS",
+    "String serialCommand",
+    "bool serialCommandTooLong",
+    "uint32_t serialLastByteMs",
+    "bool lastRaw",
+    "uint32_t lastRawChangeMs",
+    "bool reportErrorShown",
 ]
-FUNCTIONS = ["void halt(", "bool readStableWater() {", "void onMatterEvent(", "void waitForCommissioning() {"]
+# In the order that C++ needs: each function after the functions it calls.
+FUNCTIONS = [
+    "void halt(",
+    "void runSerialCommand() {",
+    "void handleSerialCommands() {",
+    "bool readStableWater() {",
+    "void onMatterEvent(",
+    "void reportContact(",
+    "void updateWaterState() {",
+    "void waitForCommissioning() {",
+    "void loop() {",
+]
 
 MOCKS = r"""
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <deque>
 #include <functional>
 #include <map>
 #include <string>
@@ -61,21 +81,66 @@ void delay(uint32_t d) {
 }
 bool readWater() { return probe(now_ms); }
 
-struct { template <class... A> void printf(const char *, A...) {} void println(const char *) {} } Serial;
+// Arduino's String, with only the members that the sketch uses.
+struct String : std::string {
+  using std::string::string;
+  String &operator=(const char *s) { std::string::operator=(s); return *this; }
+  void trim() {
+    size_t b = find_first_not_of(" \t\r\n");
+    size_t e = find_last_not_of(" \t\r\n");
+    *this = b == npos ? "" : substr(b, e - b + 1).c_str();
+  }
+};
+
+// The received bytes that the sketch has not read yet.
+static std::deque<char> serialInput;
+struct {
+  template <class... A> void printf(const char *, A...) {}
+  void println(const char *) {}
+  int available() { return (int)serialInput.size(); }
+  int read() {
+    if (serialInput.empty()) return -1;
+    char c = serialInput.front();
+    serialInput.pop_front();
+    return c;
+  }
+} Serial;
 struct Str { std::string v; const char *c_str() const { return v.c_str(); } };
 struct {
   bool commissioned = false;
+  int decommissions = 0;
   bool isStackStarted() { return true; }
   bool isDeviceCommissioned() { return commissioned; }
+  void decommission() { decommissions++; }
   Str getManualPairingCode() { return {"x"}; }
   Str getOnboardingQRCodeUrl() { return {"x"}; }
 } Matter;
+void matterRestartIfNoFabric() {}
+// The contact sensor endpoint. setContact() fails `failures` times, then
+// accepts the state and records when it changed.
+struct {
+  bool contact = false;
+  int failures = 0;
+  int calls = 0;
+  uint32_t changedAt = 0;
+  bool getContact() { return contact; }
+  bool setContact(bool v) {
+    calls++;
+    if (failures > 0) {
+      failures--;
+      return false;
+    }
+    if (v != contact) changedAt = now_ms;
+    contact = v;
+    return true;
+  }
+} waterSensor;
 struct Restart {};
 struct { void restart() { throw Restart{}; } } ESP;
 const uint8_t LED_PIN = 0;
 const int LOW = 0;
+const int HIGH = 1;
 void digitalWrite(int, int) {}
-void updateWaterState() {}
 """
 
 CASES = r"""
@@ -153,6 +218,10 @@ Outcome pair(std::multimap<uint32_t, int> timeline, uint32_t &at) {
   pairingWindowOpen = bootWindowOpen;
   pairingSessionActive = bootSessionActive;
   Matter.commissioned = false;
+  probe = [](uint32_t) { return true; };
+  lastRaw = true;
+  lastRawChangeMs = 0;
+  waterSensor.contact = true;
   tick = [&](uint32_t t) {
     enforceLimit(t);
     auto range = timeline.equal_range(t);
@@ -198,6 +267,113 @@ void expectCommissioned(const char *name, std::multimap<uint32_t, int> timeline,
   report(name, o == COMMISSIONED && at >= doneAt && at <= doneAt + 100, d);
 }
 
+// Runs loop() from a stable state until the simulated time reaches `endMs`.
+// The probe and the reported state start as `wet`.
+void runLoop(std::function<bool(uint32_t)> p, bool wet, uint32_t endMs,
+             std::function<void(uint32_t)> each = nullptr) {
+  now_ms = 0;
+  probe = p;
+  lastRaw = wet;
+  lastRawChangeMs = 0;
+  reportErrorShown = false;
+  waterSensor.contact = wet;
+  waterSensor.calls = 0;
+  waterSensor.changedAt = 0;
+  serialInput.clear();
+  serialCommand = "";
+  serialCommandTooLong = false;
+  Matter.decommissions = 0;
+  tick = [&](uint32_t t) {
+    enforceLimit(t);
+    if (each) each(t);
+  };
+  try {
+    while (now_ms < endMs) {
+      loop();
+    }
+  } catch (Timeout &) {
+    report("loop: simulated time limit", false, "TIMED OUT");
+  }
+  tick = nullptr;
+}
+
+// Expects one change to Open between `lo` and `hi` ms.
+void expectOpen(const char *name, uint32_t lo, uint32_t hi) {
+  char d[96];
+  bool ok = !waterSensor.contact && waterSensor.changedAt >= lo && waterSensor.changedAt <= hi;
+  snprintf(d, sizeof d, "%s at %u ms (expected Open at %u-%u ms)", waterSensor.contact ? "Closed" : "Open",
+           waterSensor.changedAt, lo, hi);
+  report(name, ok, d);
+}
+
+// Puts the bytes of `text` in the Serial input.
+void send(const char *text) {
+  for (const char *c = text; *c; c++) serialInput.push_back(*c);
+}
+
+void loopCases() {
+  const uint32_t D = DEBOUNCE_MS;
+  // A sample is taken every 100 ms loop period, so the report can be up
+  // to one period after the debounce time.
+  const uint32_t DRY = 10000;
+  auto dryAfter = [](uint32_t t) { return t < DRY; };
+
+  runLoop(dryAfter, true, 20000);
+  expectOpen("loop: wet, then dry for the debounce time, reports Open", DRY + D, DRY + D + 100);
+
+  runLoop([](uint32_t t) { return t < DRY || t >= DRY + DEBOUNCE_MS - 100; }, true, 20000);
+  {
+    char d[64];
+    snprintf(d, sizeof d, "%s, %d update(s)", waterSensor.contact ? "Closed" : "Open", waterSensor.calls);
+    report("loop: dry for less than the debounce time, no report", waterSensor.contact && waterSensor.calls == 0, d);
+  }
+
+  waterSensor.failures = 1;
+  runLoop(dryAfter, true, 20000);
+  {
+    char d[96];
+    bool ok = !waterSensor.contact && waterSensor.calls == 2 && waterSensor.changedAt >= DRY + D + 100 &&
+              waterSensor.changedAt <= DRY + D + 200;
+    snprintf(d, sizeof d, "%s at %u ms after %d update(s) (expected Open one period later, 2 updates)",
+             waterSensor.contact ? "Closed" : "Open", waterSensor.changedAt, waterSensor.calls);
+    report("loop: a failed update is retried on the next period", ok, d);
+  }
+  waterSensor.failures = 0;
+
+  // One byte every 10 ms, with no line ending, for the full run.
+  runLoop(dryAfter, true, 20000, [](uint32_t t) {
+    if (t % 10 == 0) serialInput.push_back('x');
+  });
+  expectOpen("loop: Serial bytes with no line ending do not stop probe reads", DRY + D, DRY + D + 100);
+
+  runLoop([](uint32_t) { return true; }, true, 1000, [](uint32_t t) {
+    if (t == 100) send("decommission\n");
+  });
+  {
+    char d[32];
+    snprintf(d, sizeof d, "%d call(s)", Matter.decommissions);
+    report("serial: decommission with a newline runs", Matter.decommissions == 1, d);
+  }
+
+  runLoop([](uint32_t) { return true; }, true, 3000, [](uint32_t t) {
+    if (t == 100) send("decommission");
+  });
+  {
+    char d[32];
+    snprintf(d, sizeof d, "%d call(s)", Matter.decommissions);
+    report("serial: decommission with no line ending runs after the idle time", Matter.decommissions == 1, d);
+  }
+
+  runLoop([](uint32_t) { return true; }, true, 1000, [](uint32_t t) {
+    if (t == 100) send("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxdecommission\ndecommission\n");
+  });
+  {
+    char d[32];
+    snprintf(d, sizeof d, "%d call(s)", Matter.decommissions);
+    report("serial: a too-long line is ignored, the next line runs", Matter.decommissions == 1, d);
+  }
+}
+
 int main() {
   // Line buffering, so that the completed cases are visible if the runner
   // stops a hung simulator.
@@ -230,6 +406,8 @@ int main() {
                      130000);
   expectRestart("pairing: last attempt fails, STOPPED, window stays closed",
                 {{60000, START}, {61000, CLOSED}, {70000, STOP}}, 70000);
+
+  loopCases();
 
   printf("%d failure(s)\n", fails);
   return fails;
