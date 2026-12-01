@@ -47,7 +47,9 @@ with schemdraw.Drawing(file=str(OUT_FILE), show=False) as d:
     # schemdraw writes "sans-serif" as "sans", which browsers do not know:
     # Safari then uses a serif font, and the labels overlap. A font list
     # is kept as it is.
-    d.config(fontsize=13, unit=2.5, font="Helvetica, Arial, sans-serif")
+    # A white background, so that the black lines show in GitHub's dark theme.
+    d.config(fontsize=13, unit=2.5, font="Helvetica, Arial, sans-serif",
+             bgcolor="white")
 
     probe = d.add(
         elm.Ic(
