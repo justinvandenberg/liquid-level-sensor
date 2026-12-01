@@ -58,8 +58,7 @@ connection.
 ```
 Adapter VCC ── VBUS (5 V)
 Adapter GND ── GND
-Adapter OUT ── 2 kΩ ──┬── D2
-                      └── 10 kΩ ── GND
+Adapter OUT ── 2 kΩ ── D2 ── 10 kΩ ── GND
 ```
 
 CAUTION: Do not connect OUT directly to a pin. The adapter pulls OUT up to
@@ -79,15 +78,23 @@ Notes:
   between D2 and GND. If you swap them, D2 is approximately 0.6 V and
   never reads HIGH. Do not use a 20 kΩ resistor (red-black-black-red-brown)
   in place of the 2 kΩ resistor (red-black-black-brown-brown).
+- Connect the 10 kΩ resistor directly at the D2 pin: on the same screw
+  terminal or breadboard row. Then a break anywhere between OUT and D2
+  still leaves D2 pulled LOW, and you get an alert. If the 10 kΩ resistor
+  connects somewhere along the wire instead, a break between that point
+  and D2 leaves D2 floating, and the reading is random.
 - Other pairs also work if D2 stays between 2.5 V and 3.3 V. For example,
   10 kΩ to D2 and 20 kΩ to GND gives 2.7 V to 3.0 V.
 - The ESP32 and the ESP32-S2 read HIGH above 0.75 × 3.3 V ≈ 2.5 V. The
   ESP32-S3 value is probably the same, but we did not find it in the
   datasheet. Measure D2 with a multimeter when water touches the probe.
-- A disconnected connector has two different results:
+- A disconnected part has a different result for each location:
   - **P2 (adapter to board) or the signal wire to D2:** the 10 kΩ
-    resistor pulls D2 to GND. The sketch reports "no water", and you get
-    an alert.
+    resistor at D2 pulls D2 to GND. The sketch reports "no water", and
+    you get an alert.
+  - **The 10 kΩ resistor:** nothing divides the voltage. When the probe
+    is wet, D2 goes to approximately 5 V, which can damage the board.
+    Make sure that both legs of this resistor are held firmly.
   - **P1 (probe to adapter):** the adapter pull-up holds OUT HIGH. D2
     reads approximately 3.0 V, the same as a wet probe. The sketch reports
     "water present", and you get **no alert**, even if the water level

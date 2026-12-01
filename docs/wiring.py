@@ -64,17 +64,19 @@ with schemdraw.Drawing(file=str(OUT_FILE), show=False) as d:
         .at((0, 0))
     )
 
+    # Pins in connector order, with the pin numbers printed on the adapter.
     adapter = d.add(
         elm.Ic(
             size=(5, 4),
             pins=[
-                elm.IcPin(name=name, side="left", slot=slot(i, 4), anchorname=f"p1_{i}")
+                elm.IcPin(name=name, pin=str(i + 1), side="left", slot=slot(i, 4),
+                          anchorname=f"p1_{i}")
                 for i, (name, _, _) in enumerate(PROBE_WIRES)
             ]
             + [
-                elm.IcPin(name="VCC", side="right", slot=slot(0, 3), anchorname="vcc"),
-                elm.IcPin(name="OUT", side="right", slot=slot(1, 3), anchorname="out"),
-                elm.IcPin(name="GND", side="right", slot=slot(2, 3), anchorname="gnd"),
+                elm.IcPin(name="OUT", pin="1", side="right", slot=slot(0, 3), anchorname="out"),
+                elm.IcPin(name="VCC", pin="2", side="right", slot=slot(1, 3), anchorname="vcc"),
+                elm.IcPin(name="GND", pin="3", side="right", slot=slot(2, 3), anchorname="gnd"),
             ],
         )
         .fill("#cfe3ff")
@@ -96,59 +98,65 @@ with schemdraw.Drawing(file=str(OUT_FILE), show=False) as d:
         d.add(elm.Line(color=color, lw=3).at(start).to(end)
               .label(color_name, "top", fontsize=11, color=NOTE_COLOR, ofst=0.25))
 
+    # VCC is between OUT and GND on P2. The signal and ground paths go
+    # around the Nano, so that no wires cross: power goes straight in on the
+    # left, the signal comes in at the top, and ground leaves at the bottom.
     nano = d.add(
         elm.Ic(
-            size=(4, 5),
+            size=(7, 3.5),
             pins=[
-                elm.IcPin(name="5V (VBUS)", side="top", anchorname="vbus"),
-                elm.IcPin(name="D2", side="left", anchorname="d2"),
+                elm.IcPin(name="D2", side="top", anchorname="d2"),
+                elm.IcPin(name="5V (VBUS)", side="left", anchorname="vbus"),
                 elm.IcPin(name="GND", side="bottom", anchorname="gnd"),
             ],
         )
         .fill("#fde68a")
-        .label("Arduino\nNano ESP32", "center", fontsize=16)
-        .at((22.5, -0.5))
+        .label("Arduino\nNano ESP32", "center", fontsize=16, ofst=(0.9, 0))
+        .anchor("vbus")
+        .at((19, adapter.vcc[1]))
     )
 
-    top_y = nano.vbus[1] + 1
+    top_y = nano.d2[1] + 1.5
     gnd_y = nano.gnd[1] - 1
     bend_x = adapter.vcc[0] + 1
+    r2_x = nano.d2[0] + 3.5 + 3.5
 
-    # 5 V power: adapter VCC to the Nano 5V pin.
-    path(d, adapter.vcc, (bend_x, adapter.vcc[1]), (bend_x, top_y),
-         (nano.vbus[0], top_y), nano.vbus)
-    d.add(elm.Label().at(((bend_x + nano.vbus[0]) / 2, top_y + 0.4))
-          .label("5 V power", fontsize=13))
+    # 5 V power: adapter VCC straight to the Nano 5V pin.
+    d.add(elm.Line().at(adapter.vcc).to(nano.vbus).label("5 V power", "top", ofst=0.25))
 
-    # Signal: OUT, through 2 kΩ, to D2. The junction also goes down
-    # through 10 kΩ to ground.
-    r1 = d.add(elm.Resistor().at(adapter.out).right().length(5)
+    # Signal: OUT, through 2 kΩ, to D2.
+    path(d, adapter.out, (bend_x, adapter.out[1]), (bend_x, top_y))
+    r1 = d.add(elm.Resistor().at((bend_x, top_y)).right().length(5)
                .label("2 kΩ", "top", ofst=0.25)
                .label("red-black-black-\nbrown-brown", "bottom", fontsize=10,
                       color=NOTE_COLOR))
-    junction = (r1.end[0] + 2, r1.end[1])
-    path(d, r1.end, junction, (junction[0], nano.d2[1]), nano.d2)
-    d.add(elm.Dot().at(junction))
-    d.add(elm.Resistor().at(junction).down().toy(gnd_y)
-          .label("10 kΩ", "bottom")
-          .label("brown-black-black-\nred-brown", "top", fontsize=10,
-                 color=NOTE_COLOR))
-    d.add(elm.Label().at(((junction[0] + nano.d2[0]) / 2, nano.d2[1] + 0.5))
+    path(d, r1.end, (nano.d2[0], top_y), nano.d2)
+    d.add(elm.Label().at((nano.d2[0] - 1.9, (top_y + nano.d2[1]) / 2 - 0.1))
           .label("signal: about 3 V\nwhen the probe is wet", fontsize=10,
                  color=NOTE_COLOR))
 
+    # 10 kΩ from the D2 pin itself to ground. If any wire before D2 breaks,
+    # this resistor still pulls D2 low, and the sketch reports "no water".
+    d.add(elm.Dot().at(nano.d2))
+    path(d, nano.d2, (r2_x, nano.d2[1]))
+    d.add(elm.Resistor().at((r2_x, nano.d2[1])).down().toy(gnd_y)
+          .label("10 kΩ", "bottom")
+          .label("brown-black-black-\nred-brown", "top", fontsize=10,
+                 color=NOTE_COLOR))
+    d.add(elm.Label().at(((nano.d2[0] + r2_x) / 2, nano.d2[1] + 0.45))
+          .label("10 kΩ connects at the D2 pin", fontsize=10, color=NOTE_COLOR))
+
     # Ground: adapter GND, the 10 kΩ resistor, and the Nano GND pin.
-    path(d, adapter.gnd, (bend_x, adapter.gnd[1]), (bend_x, gnd_y),
-         (nano.gnd[0], gnd_y), nano.gnd)
-    d.add(elm.Dot().at((junction[0], gnd_y)))
-    d.add(elm.Label().at(((bend_x + nano.gnd[0]) / 2, gnd_y - 0.45))
+    path(d, adapter.gnd, (bend_x, adapter.gnd[1]), (bend_x, gnd_y), (r2_x, gnd_y))
+    path(d, nano.gnd, (nano.gnd[0], gnd_y))
+    d.add(elm.Dot().at((nano.gnd[0], gnd_y)))
+    d.add(elm.Label().at(((bend_x + r2_x) / 2, gnd_y - 0.45))
           .label("Ground", fontsize=13))
 
-    d.add(elm.Label().at(((probe.w0[0] + nano.gnd[0]) / 2, gnd_y - 1.4))
+    d.add(elm.Label().at(((probe.w0[0] + r2_x) / 2, gnd_y - 1.4))
           .label("A resistor works either way around. "
                  "A dot shows where wires join.",
                  fontsize=11, color=NOTE_COLOR))
-
 
 def add_white_background(svg_file):
     """Put a white rectangle behind the drawing.
