@@ -1,4 +1,4 @@
-# liquid-level-sensor
+# nano-esp32-liquid-level-sensor
 
 An optical water level sensor on an Arduino Nano ESP32 watches a fish
 tank's water line and sends an alert when the water drops below the probe.
