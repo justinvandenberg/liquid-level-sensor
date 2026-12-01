@@ -21,12 +21,13 @@ probe connects to the adapter. The adapter connects to the Nano ESP32.
 
 ![Wiring diagram](docs/wiring.svg)
 
-The diagram comes from [`docs/wiring.yml`](docs/wiring.yml). If you
-change the wiring, change the YAML file and the tables below, then make
-the diagram again with [WireViz](https://github.com/wireviz/WireViz):
+The script [`docs/wiring.py`](docs/wiring.py) draws the diagram with
+[schemdraw](https://schemdraw.readthedocs.io/). If you change the
+wiring, change the script and the tables below, then draw the diagram
+again:
 
 ```sh
-wireviz -f s docs/wiring.yml
+pipx run docs/wiring.py
 ```
 
 The pin data comes from the DFRobot

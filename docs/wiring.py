@@ -1,0 +1,143 @@
+# /// script
+# dependencies = ["schemdraw==0.23"]
+# ///
+"""Draw docs/wiring.svg, the wiring diagram in README.md.
+
+Keep it the same as the Connections tables in README.md.
+Usage: pipx run docs/wiring.py
+"""
+
+import pathlib
+
+import schemdraw
+import schemdraw.elements as elm
+
+schemdraw.use("svg")
+OUT_FILE = pathlib.Path(__file__).with_name("wiring.svg")
+
+# P1 pins 1-4, top to bottom. The wire colors come from an unofficial
+# source. White is drawn gray so that it shows on a white page.
+PROBE_WIRES = [
+    ("GND", "red", "red"),
+    ("GND", "yellow", "#d4a017"),
+    ("VCC", "blue", "#1f6fd1"),
+    ("OUT", "white", "#9a9a9a"),
+]
+NOTE_COLOR = "#555"
+
+
+def slot(index, count):
+    """Return the IcPin slot for the index-th pin from the top.
+
+    schemdraw counts slots from the bottom of a side.
+    """
+    return f"{count - index}/{count}"
+
+
+def path(d, *points):
+    """Draw straight wires through the points, in order."""
+    for a, b in zip(points, points[1:]):
+        d.add(elm.Line().at(a).to(b))
+
+
+with schemdraw.Drawing(file=str(OUT_FILE), show=False) as d:
+    d.config(fontsize=13, unit=2.5)
+
+    probe = d.add(
+        elm.Ic(
+            size=(2, 4),
+            pins=[
+                elm.IcPin(side="right", slot=slot(i, 4), anchorname=f"w{i}")
+                for i in range(4)
+            ],
+            leadlen=0,
+        )
+        .fill("#e5e7eb")
+        .label("Probe", "center", fontsize=14)
+        .at((0, 0))
+    )
+
+    adapter = d.add(
+        elm.Ic(
+            size=(5, 4),
+            pins=[
+                elm.IcPin(name=name, side="left", slot=slot(i, 4), anchorname=f"p1_{i}")
+                for i, (name, _, _) in enumerate(PROBE_WIRES)
+            ]
+            + [
+                elm.IcPin(name="VCC", side="right", slot=slot(0, 3), anchorname="vcc"),
+                elm.IcPin(name="OUT", side="right", slot=slot(1, 3), anchorname="out"),
+                elm.IcPin(name="GND", side="right", slot=slot(2, 3), anchorname="gnd"),
+            ],
+        )
+        .fill("#cfe3ff")
+        .label("Sensor adapter board", "top", fontsize=14)
+        .at((6, 0))
+    )
+
+    # Say which connector on the adapter is which.
+    note_y = adapter.p1_3[1] - 0.9
+    d.add(elm.Label().at((adapter.p1_3[0] + 1.6, note_y))
+          .label("probe plug (P1)", fontsize=10, color=NOTE_COLOR))
+    d.add(elm.Label().at((adapter.gnd[0] - 1.7, note_y))
+          .label("3-wire cable (P2)", fontsize=10, color=NOTE_COLOR))
+
+    # Probe cable: each colored wire goes to the pin with the same height.
+    for i, (_, color_name, color) in enumerate(PROBE_WIRES):
+        start = getattr(probe, f"w{i}")
+        end = getattr(adapter, f"p1_{i}")
+        d.add(elm.Line(color=color, lw=3).at(start).to(end)
+              .label(color_name, "top", fontsize=11, color=NOTE_COLOR))
+
+    nano = d.add(
+        elm.Ic(
+            size=(4, 5),
+            pins=[
+                elm.IcPin(name="5V (VBUS)", side="top", anchorname="vbus"),
+                elm.IcPin(name="D2", side="left", anchorname="d2"),
+                elm.IcPin(name="GND", side="bottom", anchorname="gnd"),
+            ],
+        )
+        .fill("#fde68a")
+        .label("Arduino\nNano ESP32", "center", fontsize=16)
+        .at((22.5, -0.5))
+    )
+
+    top_y = nano.vbus[1] + 1
+    gnd_y = nano.gnd[1] - 1
+    bend_x = adapter.vcc[0] + 1
+
+    # 5 V power: adapter VCC to the Nano 5V pin.
+    path(d, adapter.vcc, (bend_x, adapter.vcc[1]), (bend_x, top_y),
+         (nano.vbus[0], top_y), nano.vbus)
+    d.add(elm.Label().at(((bend_x + nano.vbus[0]) / 2, top_y + 0.4))
+          .label("5 V power", fontsize=13))
+
+    # Signal: OUT, through 2 kΩ, to D2. The junction also goes down
+    # through 10 kΩ to ground.
+    r1 = d.add(elm.Resistor().at(adapter.out).right().length(5)
+               .label("2 kΩ", "top")
+               .label("red-black-black-\nbrown-brown", "bottom", fontsize=10,
+                      color=NOTE_COLOR))
+    junction = (r1.end[0] + 2, r1.end[1])
+    path(d, r1.end, junction, (junction[0], nano.d2[1]), nano.d2)
+    d.add(elm.Dot().at(junction))
+    d.add(elm.Resistor().at(junction).down().toy(gnd_y)
+          .label("10 kΩ", "bottom")
+          .label("brown-black-black-\nred-brown", "top", fontsize=10,
+                 color=NOTE_COLOR))
+    d.add(elm.Label().at(((junction[0] + nano.d2[0]) / 2, nano.d2[1] + 0.5))
+          .label("signal: about 3 V\nwhen the probe is wet", fontsize=10,
+                 color=NOTE_COLOR))
+
+    # Ground: adapter GND, the 10 kΩ resistor, and the Nano GND pin.
+    path(d, adapter.gnd, (bend_x, adapter.gnd[1]), (bend_x, gnd_y),
+         (nano.gnd[0], gnd_y), nano.gnd)
+    d.add(elm.Dot().at((junction[0], gnd_y)))
+    d.add(elm.Label().at(((bend_x + nano.gnd[0]) / 2, gnd_y - 0.45))
+          .label("Ground", fontsize=13))
+
+    d.add(elm.Label().at(((probe.w0[0] + nano.gnd[0]) / 2, gnd_y - 1.4))
+          .label("A resistor works either way around. "
+                 "A dot shows where wires join.",
+                 fontsize=11, color=NOTE_COLOR))
