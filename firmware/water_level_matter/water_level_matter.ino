@@ -52,6 +52,16 @@ const uint32_t PAIRING_CLOSED_RESTART_MS = 10000;
 std::atomic<bool> pairingWindowOpen{true};
 std::atomic<bool> pairingSessionActive{false};
 
+// The longest accepted Serial command. Longer input is ignored, so that a
+// stream with no line ending cannot fill the memory.
+const size_t SERIAL_COMMAND_MAX = 32;
+// A command with no line ending runs after this long with no new bytes, so
+// that the Serial Monitor's "No line ending" setting also works.
+const uint32_t SERIAL_COMMAND_IDLE_MS = 1000;
+String serialCommand;
+bool serialCommandTooLong = false;
+uint32_t serialLastByteMs = 0;
+
 bool lastRaw = false;
 uint32_t lastRawChangeMs = 0;
 // Prevents a log line every loop while a failed update is retried.
@@ -72,17 +82,42 @@ void halt(const char *message) {
   }
 }
 
+// Runs the collected command and clears the buffer.
 // The Nano ESP32 has no free boot button for the example's long-press
 // reset, so decommissioning is a Serial command instead.
-void handleSerialCommands() {
-  if (!Serial.available()) {
-    return;
+void runSerialCommand() {
+  if (serialCommandTooLong) {
+    Serial.println("Error: the Serial command is too long. Ignored.");
+  } else {
+    serialCommand.trim();
+    if (serialCommand == "decommission") {
+      Serial.println("Decommissioning. Commission the device again after restart.");
+      Matter.decommission();
+    }
   }
-  String command = Serial.readStringUntil('\n');
-  command.trim();
-  if (command == "decommission") {
-    Serial.println("Decommissioning. Commission the device again after restart.");
-    Matter.decommission();
+  serialCommand = "";
+  serialCommandTooLong = false;
+}
+
+// Reads only the bytes that are already received, so that loop() reads the
+// probe every period even when Serial data keeps arriving.
+// Stream::readStringUntil() does not return while bytes keep arriving
+// without a line ending.
+void handleSerialCommands() {
+  for (int count = Serial.available(); count > 0; count--) {
+    char c = Serial.read();
+    serialLastByteMs = millis();
+    if (c == '\n' || c == '\r') {
+      runSerialCommand();
+    } else if (serialCommand.length() < SERIAL_COMMAND_MAX) {
+      serialCommand += c;
+    } else {
+      serialCommandTooLong = true;
+    }
+  }
+  bool pending = serialCommand.length() > 0 || serialCommandTooLong;
+  if (pending && millis() - serialLastByteMs >= SERIAL_COMMAND_IDLE_MS) {
+    runSerialCommand();
   }
 }
 
