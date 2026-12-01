@@ -8,6 +8,7 @@ Usage: pipx run docs/wiring.py
 """
 
 import pathlib
+import re
 
 import schemdraw
 import schemdraw.elements as elm
@@ -47,9 +48,7 @@ with schemdraw.Drawing(file=str(OUT_FILE), show=False) as d:
     # schemdraw writes "sans-serif" as "sans", which browsers do not know:
     # Safari then uses a serif font, and the labels overlap. A font list
     # is kept as it is.
-    # A white background, so that the black lines show in GitHub's dark theme.
-    d.config(fontsize=13, unit=2.5, font="Helvetica, Arial, sans-serif",
-             bgcolor="white")
+    d.config(fontsize=13, unit=2.5, font="Helvetica, Arial, sans-serif")
 
     probe = d.add(
         elm.Ic(
@@ -149,3 +148,19 @@ with schemdraw.Drawing(file=str(OUT_FILE), show=False) as d:
           .label("A resistor works either way around. "
                  "A dot shows where wires join.",
                  fontsize=11, color=NOTE_COLOR))
+
+
+def add_white_background(svg_file):
+    """Put a white rectangle behind the drawing.
+
+    Without it the SVG is transparent, and the black lines are almost
+    invisible in GitHub's dark theme. A rectangle works in every viewer;
+    a CSS background on the <svg> element does not.
+    """
+    svg = svg_file.read_text()
+    x, y, w, h = re.search(r'viewBox="([^"]+)"', svg).group(1).split()
+    rect = f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="white"/>'
+    svg_file.write_text(re.sub(r"(<svg[^>]*>)", r"\1" + rect, svg, count=1))
+
+
+add_white_background(OUT_FILE)
