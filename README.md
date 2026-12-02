@@ -85,9 +85,10 @@ Notes:
   and D2 leaves D2 floating, and the reading is random.
 - Other pairs also work if D2 stays between 2.5 V and 3.3 V. For example,
   10 kΩ to D2 and 20 kΩ to GND gives 2.7 V to 3.0 V.
-- The ESP32 and the ESP32-S2 read HIGH above 0.75 × 3.3 V ≈ 2.5 V. The
-  ESP32-S3 value is probably the same, but we did not find it in the
-  datasheet. Measure D2 with a multimeter when water touches the probe.
+- The ESP32-S3 reads HIGH at 0.75 × VDD or more: 2.475 V at 3.3 V
+  (ESP32-S3 Series Datasheet v2.2, Table 5-4). The expected 3.0 V wet
+  reading is above this limit. To make sure, measure D2 with a multimeter
+  when water touches the probe.
 - A disconnected part has a different result for each location:
   - **P2 (adapter to board) or the signal wire to D2:** the 10 kΩ
     resistor at D2 pulls D2 to GND. The sketch reports "no water", and
