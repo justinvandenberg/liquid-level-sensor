@@ -216,9 +216,11 @@ Alert test, after you set up the automation:
 
 1. Put the probe tip in water. Make sure that Google Home shows the
    sensor as Closed.
-2. Disconnect the Gravity cable (P2) from the adapter for at least 3 s.
-3. Make sure that Google Home shows Open and that your phone gets the
-   notification.
+2. Disconnect the Gravity cable (P2) from the adapter. Keep it
+   disconnected until Google Home shows Open. The sketch reports Open only
+   after 3 s of continuous dry readings, so this can take a few seconds
+   more than 3 s.
+3. Make sure that your phone gets the notification.
 4. Connect the cable again. Make sure that the sensor goes back to
    Closed.
 
