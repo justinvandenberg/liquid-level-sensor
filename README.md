@@ -1,7 +1,7 @@
 # nano-esp32-liquid-level-sensor
 
-An optical water level sensor on an Arduino Nano ESP32 watches a fish
-tank's water line and sends an alert when the water drops below the probe.
+An optical water level sensor on an Arduino Nano ESP32 watches a water
+line and sends an alert when the water drops below the probe.
 
 The board is a Matter contact sensor in Google Home. A Google Home
 automation sends the alert.
