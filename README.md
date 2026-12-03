@@ -165,9 +165,11 @@ partition for double-reset recovery. Do not select "Matter 4MB with
 spiffs". That table has no `factory` partition, and a DFU upload does
 not install it.
 
-Status: the sketch compiles, but we did not do a test on a Nano yet.
-On the first board, make sure that the upload, the commissioning, and
-the double-reset recovery operate correctly.
+Status: on the first Nano, the upload and the bench test passed. At
+startup with water at the probe, the sketch reports Closed, with no
+false Open. A dry probe gives Open, and a wet probe gives Closed, each
+after 3 s. We did not test the commissioning and the double-reset
+recovery yet.
 
 With `arduino-cli` instead of the IDE:
 
@@ -175,7 +177,34 @@ With `arduino-cli` instead of the IDE:
 U=https://espressif.github.io/arduino-esp32/package_esp32_index.json
 arduino-cli core install esp32:esp32@4.0.0 --additional-urls $U
 arduino-cli compile --fqbn esp32:esp32:nano_nora firmware/water_level_matter
+arduino-cli upload -p <port> --fqbn esp32:esp32:nano_nora firmware/water_level_matter
 ```
+
+`arduino-cli board list` shows the port, for example
+`/dev/cu.usbmodem...`.
+
+#### Upload on a Mac with Apple silicon
+
+The `dfu-util` that the Arduino package installs (0.11.0-arduino5) is
+an Intel (x86_64) program. Without Rosetta, the upload fails with
+`bad CPU type in executable`, from the IDE and from `arduino-cli`. Do
+one of these:
+
+- Install Rosetta: `softwareupdate --install-rosetta --agree-to-license`.
+  Then the IDE and `arduino-cli upload` operate as usual.
+- Or install the native `dfu-util` and upload with it directly:
+
+  ```sh
+  brew install dfu-util
+  arduino-cli compile --fqbn esp32:esp32:nano_nora \
+    --output-dir build firmware/water_level_matter
+  dfu-util --device 0x2341:0x0070 -D build/water_level_matter.ino.bin
+  ```
+
+  Do not add `-Q`. Only the Arduino version of `dfu-util` has it. This
+  `dfu-util` does not restart the board after the upload: push the reset
+  button once. Do not push it two times, because a double reset starts
+  the recovery bootloader.
 
 To run the host simulation of the startup and pairing logic (no board,
 needs a C++17 compiler):
@@ -186,6 +215,12 @@ python3 test/sim_startup.py
 
 The sketch prints the pairing codes only once. If you miss them, push the
 reset button on the board.
+
+Lines that the board sends while no Serial Monitor is open can be lost.
+On the first board, a "Water present" line did not show in a monitor
+that we opened after the state change. Do not use the Serial log as
+the only record of the state. The LED (D13) always shows the last state
+that Matter accepted.
 
 The pairing window stays open for 15 min. If you do not pair the board in
 that time, the board restarts by itself and opens a new window. The
