@@ -168,8 +168,8 @@ not install it.
 Status: on the first Nano, the upload and the bench test passed. At
 startup with water at the probe, the sketch reports Closed, with no
 false Open. A dry probe gives Open, and a wet probe gives Closed, each
-after 3 s. We did not test the commissioning and the double-reset
-recovery yet.
+after 3 s. Commissioning in Google Home and the alert notification
+also passed. We did not test the double-reset recovery yet.
 
 With `arduino-cli` instead of the IDE:
 
@@ -241,11 +241,47 @@ Serial Monitor.
 
 ### Alert automation
 
-Google Home script editor:
+The automation editor in the Google Home app does not support this
+sensor yet. It shows "support coming soon". Use the script editor:
 
-- Starter: the sensor opens (water dropped).
-- Action: `home.command.Notification`.
-- Optional: a second automation when the sensor closes ("topped off").
+1. Open [home.google.com/automations](https://home.google.com/automations)
+   and sign in with the account of your hub. The script editor is in
+   Public Preview.
+2. Click **Add new**. Replace the full template with this script:
+
+   ```yaml
+   metadata:
+     name: Liquid level low
+     description: The liquid dropped below the level sensor.
+
+   automations:
+     starters:
+       # Open (100) = no liquid at the probe. Closed (0) = liquid present.
+       - type: device.state.OpenClose
+         device: DEVICE NAME - ROOM NAME
+         state: openPercent
+         is: 100
+
+     actions:
+       - type: home.command.Notification
+         title: Liquid level low
+         body: The liquid level is below the sensor. Refill needed.
+         members:
+           - YOUR GOOGLE ACCOUNT EMAIL
+   ```
+
+3. On the `device:` line, delete the placeholder and push Ctrl+Space.
+   Select the sensor from the list. The editor writes it as
+   `Name - Room`.
+4. Put each email address that gets the alert on its own line under
+   `members:`, with a `-`.
+5. Click **Save**. The editor checks the script, and if there are no
+   errors, the automation is active.
+
+The script editor shows the Matter contact sensor with the `OpenClose`
+state: `openPercent` 100 is Open (no liquid), and 0 is Closed.
+
+Optional: a second automation with `is: 0` for "liquid level restored".
 
 Alert test, after you set up the automation:
 
